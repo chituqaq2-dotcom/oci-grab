@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install -q oci
-      - name: grab loop (every 5 min, ~5.7h)
+      - name: grab loop (every 2 min, back off on 429, ~5.7h)
         run: |
           MODE="${MODE:-a1}"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$MODE" != "a1" ]; then python grab.py; exit $?; fi
@@ -27,7 +27,7 @@ jobs:
             rc=${PIPESTATUS[0]}
             if grep -q "already exists\|^issue:" /tmp/out.txt; then echo "got it, stop"; exit 0; fi
             [ $rc -ne 0 ] && echo "rc=$rc (continuing)"
-            sleep 300
+            if grep -q "RATE_LIMITED" /tmp/out.txt; then sleep 420; else sleep 120; fi
           done
         env:
           MODE: ${{ github.event.inputs.mode || 'a1' }}

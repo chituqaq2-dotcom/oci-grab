@@ -92,10 +92,22 @@ d = oci.core.models.LaunchInstanceDetails(
     create_vnic_details=oci.core.models.CreateVnicDetails(subnet_id=subnet, assign_public_ip=True),
     source_details=oci.core.models.InstanceSourceViaImageDetails(image_id=imgs[0].id,
         boot_volume_size_in_gbs=SPEC["boot"], boot_volume_vpus_per_gb=10))
-if SPEC["ocpus"]:
-    d.shape_config = oci.core.models.LaunchInstanceShapeConfigDetails(ocpus=SPEC["ocpus"], memory_in_gbs=SPEC["mem"])
+# 2026-11-30: try 2C/12G first, then 1C/6G (smaller fits on more hosts; user approved)
+SIZES = [(2, 12), (1, 6)] if SPEC["ocpus"] else [(None, None)]
+r = None; err = None
+for n, (oc, mem) in enumerate(SIZES):
+    if oc: d.shape_config = oci.core.models.LaunchInstanceShapeConfigDetails(ocpus=oc, memory_in_gbs=mem)
+    if n: time.sleep(3)
+    try:
+        r = cc.launch_instance(d).data; SPEC["ocpus"], SPEC["mem"] = oc, mem; break
+    except oci.exceptions.ServiceError as e:
+        err = e
+        if e.status == 429: print("RATE_LIMITED 429"); sys.exit(0)
+        if e.status in (500,) or "capacity" in str(e.message).lower():
+            print(f"no luck {oc}C/{mem}G: {e.status} {e.message}"); continue
+        print(f"ERROR {e.status} {e.code} {e.message}"); sys.exit(1)
+if r is None: sys.exit(0)   # normal: try again next round
 try:
-    r = cc.launch_instance(d).data
     print(f"SUCCESS launched {r.display_name} {r.shape} state={r.lifecycle_state}")
     with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as f: f.write(f"## ✅ {r.display_name} launched\n")
     ip = "?"
