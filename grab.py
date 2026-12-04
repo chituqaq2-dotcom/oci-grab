@@ -66,8 +66,10 @@ def alive(shape):
 ex = alive(SPEC["shape"])
 if MODE == "a1" and ex:
     print(f"A1 already exists: {[i.display_name for i in ex]} -> nothing to do"); sys.exit(0)
-if MODE == "micro" and len(ex) >= 1:
-    print(f"Micro already exists: {[i.display_name for i in ex]} -> nothing to do"); sys.exit(0)
+if MODE == "micro" and len(ex) >= 2:
+    print(f"2 Micros already exist (free max): {[i.display_name for i in ex]} -> nothing to do"); sys.exit(0)
+if MODE == "micro" and ex:
+    SPEC["name"] = "tokyo-micro2"
 
 # boot volume guard (Always Free 200 GB total)
 used = 0
@@ -88,7 +90,7 @@ if not imgs: print("no Ubuntu 24.04 image for shape"); sys.exit(1)
 
 d = oci.core.models.LaunchInstanceDetails(
     availability_domain=ad, compartment_id=COMP, display_name=SPEC["name"], shape=SPEC["shape"],
-    metadata={"ssh_authorized_keys": SSH},
+    metadata={"ssh_authorized_keys": SSH + ("\n" + os.environ["EXTRA_PUBKEY"] if os.environ.get("EXTRA_PUBKEY") else "")},
     create_vnic_details=oci.core.models.CreateVnicDetails(subnet_id=subnet, assign_public_ip=True),
     source_details=oci.core.models.InstanceSourceViaImageDetails(image_id=imgs[0].id,
         boot_volume_size_in_gbs=SPEC["boot"], boot_volume_vpus_per_gb=10))
