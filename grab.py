@@ -33,19 +33,23 @@ oci.config.validate_config(cfg)
 cc = oci.core.ComputeClient(cfg); vn = oci.core.VirtualNetworkClient(cfg); idc = oci.identity.IdentityClient(cfg)
 
 if MODE.startswith("open"):  # open TCP ports in the public subnet's security lists, e.g. MODE=open:443
-    ports = [int(p) for p in MODE.split(":")[1].split(",")]
+    ports = MODE.split(":")[1].split(",")  # 443 = tcp, 443u = udp
     for sub in vn.list_subnets(COMP).data:
         if sub.prohibit_public_ip_on_vnic: continue
         for sl_id in sub.security_list_ids:
             sl = vn.get_security_list(sl_id).data
             rules = list(sl.ingress_security_rules); changed = False
-            for p in ports:
-                if any(r.protocol == "6" and r.source == "0.0.0.0/0" and r.tcp_options and r.tcp_options.destination_port_range
-                       and r.tcp_options.destination_port_range.min <= p <= r.tcp_options.destination_port_range.max for r in rules):
-                    print(f"{sl.display_name}: {p} already open"); continue
-                rules.append(oci.core.models.IngressSecurityRule(protocol="6", source="0.0.0.0/0", is_stateless=False,
-                    tcp_options=oci.core.models.TcpOptions(destination_port_range=oci.core.models.PortRange(min=p, max=p))))
-                changed = True; print(f"{sl.display_name}: opening {p}")
+            for ps in ports:
+                udp = ps.endswith("u"); p = int(ps.rstrip("u")); proto = "17" if udp else "6"
+                def has(r):
+                    o = r.udp_options if udp else r.tcp_options
+                    return r.protocol == proto and r.source == "0.0.0.0/0" and o and o.destination_port_range and o.destination_port_range.min <= p <= o.destination_port_range.max
+                if any(has(r) for r in rules):
+                    print(f"{sl.display_name}: {ps} already open"); continue
+                pr = oci.core.models.PortRange(min=p, max=p)
+                kw = {"udp_options": oci.core.models.UdpOptions(destination_port_range=pr)} if udp else {"tcp_options": oci.core.models.TcpOptions(destination_port_range=pr)}
+                rules.append(oci.core.models.IngressSecurityRule(protocol=proto, source="0.0.0.0/0", is_stateless=False, **kw))
+                changed = True; print(f"{sl.display_name}: opening {ps}")
             if changed:
                 vn.update_security_list(sl_id, oci.core.models.UpdateSecurityListDetails(ingress_security_rules=rules))
     for i in oci.pagination.list_call_get_all_results(cc.list_instances, COMP).data:
