@@ -38,7 +38,7 @@ if STEP in ("nlb", "all"):
         print(f"backend set {bs_name}: {[(b.ip_address, b.port) for b in cur]}")
         port = cur[0].port if cur else 443
         if not any(b.ip_address == npriv for b in cur):
-            r = nlb.create_backend(oci.network_load_balancer.models.CreateBackendDetails(ip_address=npriv, port=port, weight=1), lb.id, bs_name)
+            r = nlb.create_backend(lb.id, bs_name, oci.network_load_balancer.models.CreateBackendDetails(ip_address=npriv, port=port, weight=1))
             print("add", npriv, port, wait(r.headers["opc-work-request-id"]))
         for b in cur:
             if b.ip_address != npriv and (opriv is None or b.ip_address == opriv):
