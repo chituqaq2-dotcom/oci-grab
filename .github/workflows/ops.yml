@@ -1,0 +1,24 @@
+name: ops
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "info | nlb | terminate | all"
+        default: "info"
+permissions: { contents: read }
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q oci
+      - run: python ops.py
+        env:
+          STEP: ${{ github.event.inputs.step }}
+          SSH_PUBKEY: x
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_KEY: ${{ secrets.OCI_KEY }}
+          OCI_REGION: ap-tokyo-1
