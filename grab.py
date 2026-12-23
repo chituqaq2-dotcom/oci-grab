@@ -59,6 +59,8 @@ if MODE.startswith("open"):  # open TCP ports in the public subnet's security li
 SPEC = {
   "a1":    dict(shape="VM.Standard.A1.Flex", ocpus=2, mem=12, boot=50, name="tokyo-arm"),
   "micro": dict(shape="VM.Standard.E2.1.Micro", ocpus=None, mem=None, boot=50, name="tokyo-micro"),
+  # 2026-12-23 user: grab a new 4C/24G A1 (PAYG), migrate tokyo-arm (2C) onto it, then delete the 2C.
+  "a1x4":  dict(shape="VM.Standard.A1.Flex", ocpus=4, mem=24, boot=50, name="tokyo-arm4"),
 }[MODE]
 LIVE = {"PROVISIONING", "STARTING", "RUNNING", "STOPPING", "STOPPED"}
 
@@ -70,6 +72,12 @@ def alive(shape):
 ex = alive(SPEC["shape"])
 if MODE == "a1" and ex:
     print(f"A1 already exists: {[i.display_name for i in ex]} -> nothing to do"); sys.exit(0)
+if MODE == "a1x4":
+    big = [i for i in ex if (getattr(i.shape_config, "ocpus", 0) or 0) >= 4]
+    if big:
+        print(f"A1 already exists: 4C {[i.display_name for i in big]} -> nothing to do"); sys.exit(0)
+    if len(ex) > 1:
+        print(f"more than one A1 alive {[i.display_name for i in ex]} -> abort"); sys.exit(1)
 if MODE == "micro" and len(ex) >= 2:
     print(f"2 Micros already exist (free max): {[i.display_name for i in ex]} -> nothing to do"); sys.exit(0)
 if MODE == "micro" and ex:
@@ -94,12 +102,12 @@ if not imgs: print("no Ubuntu 24.04 image for shape"); sys.exit(1)
 
 d = oci.core.models.LaunchInstanceDetails(
     availability_domain=ad, compartment_id=COMP, display_name=SPEC["name"], shape=SPEC["shape"],
-    metadata={"ssh_authorized_keys": SSH + ("\n" + os.environ["EXTRA_PUBKEY"] if os.environ.get("EXTRA_PUBKEY") else "")},
+    metadata={"ssh_authorized_keys": "\n".join([SSH] + [os.environ[k] for k in ("EXTRA_PUBKEY", "EXTRA_PUBKEY2") if os.environ.get(k)])},
     create_vnic_details=oci.core.models.CreateVnicDetails(subnet_id=subnet, assign_public_ip=True),
     source_details=oci.core.models.InstanceSourceViaImageDetails(image_id=imgs[0].id,
         boot_volume_size_in_gbs=SPEC["boot"], boot_volume_vpus_per_gb=10))
 # 2026-11-30: try 2C/12G first, then 1C/6G (smaller fits on more hosts; user approved)
-SIZES = [(2, 12)] if SPEC["ocpus"] else [(None, None)]
+SIZES = [(SPEC["ocpus"], SPEC["mem"])] if SPEC["ocpus"] else [(None, None)]
 r = None; err = None
 for n, (oc, mem) in enumerate(SIZES):
     if oc: d.shape_config = oci.core.models.LaunchInstanceShapeConfigDetails(ocpus=oc, memory_in_gbs=mem)
